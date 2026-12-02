@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chaos CAPTCHA</title>
+<style>
+:root{
+  --desk:#F3F4F6; --paper:#FFFFFF; --ink:#202124; --blue:#2F6FE4; --red:#D93025; --green:#1E8E3E;
+  --border:#D3D3D3; --muted:#70757A;
+  --sans:Roboto,Arial,Helvetica,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--desk);color:var(--ink);font-family:var(--sans);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;min-height:100vh;gap:12px}
+.panel{position:relative;width:min(460px,100%);background:var(--paper);border:1px solid var(--border);border-radius:4px;box-shadow:0 2px 10px rgba(0,0,0,.12);overflow:hidden}
+.panel.shake{animation:shake .4s}
+@keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}
+.head{background:var(--blue);color:#fff;padding:14px 18px;display:flex;gap:14px;align-items:flex-start}
+.head .face{font-size:28px;line-height:1;flex:none;width:34px;text-align:center}
+.head .text{flex:1;min-width:0}
+.head .title{font-size:13px;opacity:.9}
+.head .bubble{font-size:20px;font-weight:700;line-height:1.25;margin:3px 0}
+.head .hint{font-size:12px;opacity:.85}
+.head .bubble.thinking{opacity:.55}
+.body{padding:14px 18px 8px}
+.progress{display:none;align-items:center;gap:10px;margin:0 0 12px;font-size:12px;color:var(--muted)}
+.progress.on{display:flex}
+.progress .bar{flex:1;height:8px;border-radius:4px;background:#E5E7EB;overflow:hidden}
+.progress .bar span{display:block;height:100%;background:var(--blue);width:0;transition:width .6s}
+.options{display:flex;flex-direction:column;gap:8px}
+.opt{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid var(--border);border-radius:4px;background:#FAFAFA;cursor:pointer;font-size:15px;line-height:1.3;text-align:left;color:var(--ink);font-family:inherit;width:100%;transition:transform .12s}
+.opt:hover{background:#F1F3F4}
+.opt .k{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid #C1C1C1;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--muted);background:#fff}
+.opt.on{border-color:var(--blue);background:#EAF1FD}
+.opt.on .k{background:var(--blue);border-color:var(--blue);color:#fff}
+.opt:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.options.off .opt{pointer-events:none;opacity:.7}
+.note{min-height:20px;font-size:13px;color:var(--muted);margin:12px 2px 0;line-height:1.4}
+.stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-12deg);font-size:32px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:var(--red);border:5px double var(--red);border-radius:6px;padding:4px 16px;pointer-events:none;opacity:0;mix-blend-mode:multiply;white-space:nowrap;max-width:95%}
+.stamp.blue{color:var(--blue);border-color:var(--blue)}
+.stamp.green{color:var(--green);border-color:var(--green)}
+.stamp.show{animation:slam .5s forwards}
+.stamp.show.brief{animation:slam .5s forwards,stamp-out .4s 1.6s forwards}
+@keyframes stamp-out{to{opacity:0}}
+@keyframes slam{0%{opacity:0;transform:translate(-50%,-50%) rotate(-12deg) scale(2.4)}60%{opacity:.95;transform:translate(-50%,-50%) rotate(-12deg) scale(.96)}100%{opacity:.9;transform:translate(-50%,-50%) rotate(-12deg) scale(1)}}
+.foot{display:flex;align-items:center;gap:14px;padding:10px 14px 12px;border-top:1px solid #EEE;color:var(--muted);font-size:12px}
+.foot .restart{color:var(--muted);background:none;border:0;padding:0;font:inherit;font-size:16px;line-height:1;cursor:pointer}
+.foot .spacer{flex:1}
+button.verify{font:inherit;font-size:14px;font-weight:700;padding:10px 24px;background:var(--blue);color:#fff;border:0;border-radius:3px;cursor:pointer;text-transform:uppercase;letter-spacing:.4px}
+button.verify:hover{filter:brightness(1.08)}
+button.verify:disabled{opacity:.6;cursor:wait}
+button.verify.done{background:var(--green);cursor:default}
+button:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.status{width:min(460px,100%);display:flex;gap:16px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:0 4px}
+.status .log{flex:1;min-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:480px){.stamp{font-size:26px}.head .bubble{font-size:18px}}
+@media (prefers-reduced-motion:reduce){.stamp.show{animation:none;opacity:.9}.stamp.show.brief{animation:stamp-out 0s 2s forwards}.panel.shake{animation:none}.opt{transition:none}}
+</style>
+</head>
+<body>
+<div class="panel" id="form">
+  <div class="head">
+    <div class="face" id="face" aria-hidden="true">&#128528;</div>
+    <div class="text">
+      <div class="title" id="title">Verify you are human</div>
+      <div class="bubble" id="bubble" aria-live="polite">One moment.</div>
+      <div class="hint" id="hint">Choose the correct answer, then press verify.</div>
+    </div>
+  </div>
+  <div class="body">
+    <div class="progress" id="progress"><div class="bar"><span id="progressFill"></span></div><span id="progressText"></span></div>
+    <div class="options" id="options" role="radiogroup" aria-label="Answers"></div>
+    <div class="note" id="note" aria-live="polite"></div>
+  </div>
+  <div class="stamp" id="stamp" aria-live="polite"></div>
+  <div class="foot">
+    <button class="restart" id="restart" type="button" title="Start over" aria-label="Start over">&#8635;</button>
+    <span aria-hidden="true">&#128266;</span>
+    <span aria-hidden="true">&#9432;</span>
+    <span class="spacer"></span>
+    <button class="verify" id="submit" type="button">Verify</button>
+  </div>
+</div>
+<div class="status">
+  <span id="mode">model: ?</span>
+  <span id="clock">0:00</span>
+  <span class="log" id="log"></span>
+</div>
+
+<script>
+// The page does the fast, exact work (showing the question, recording the choice, timing).
+// Every decision that matters is made in Python: the page POSTs a signal to /turn
+// and carries out the list of actions that comes back.
+const SAFETY_SECONDS = 60;   // Python's safety net is asked at this point
+const HARD_FLOOR_SECONDS = 90; // the page lets people through on its own after this, whatever Python says
+const LETTERS = "ABCDEFGH";
+
+const S = {start: Date.now(), shown: Date.now(), attempts: 0, mouse: [], choice: null, changes: 0, firstClick: null,
+           options: [], won: false, winText: "VERIFIED", memory: {}, busy: false, ticked: false};
+const $ = id => document.getElementById(id);
+const el = {form: $('form'), face: $('face'), bubble: $('bubble'), title: $('title'), hint: $('hint'), options: $('options'),
+            note: $('note'), submit: $('submit'), stamp: $('stamp'), progress: $('progress'), progressFill: $('progressFill'),
+            progressText: $('progressText'), mode: $('mode'), clock: $('clock'), log: $('log'), restart: $('restart')};
+
+// ---- the question and its options ----
+function showQuestion(text, options) {
+  el.bubble.textContent = text; el.options.innerHTML = ''; el.options.classList.remove('off');
+  S.options = options.slice(); S.choice = null; S.changes = 0; S.firstClick = null; S.shown = Date.now();
+  options.forEach((o, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'opt'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', 'false');
+    const k = document.createElement('span'); k.className = 'k'; k.textContent = LETTERS[i] || (i + 1);
+    const t = document.createElement('span'); t.textContent = o;
+    b.appendChild(k); b.appendChild(t);
+    b.addEventListener('click', () => choose(i));
+    el.options.appendChild(b);
+  });
+}
+function choose(i) {
+  if (S.won) return;
+  if (i !== null) {            // clear() passes null: deselecting is not a click by the visitor
+    if (!S.firstClick) S.firstClick = Date.now();
+    if (S.choice !== null && S.choice !== i) S.changes += 1;
+  }
+  S.choice = i;
+  [...el.options.children].forEach((b, j) => { b.classList.toggle('on', j === i); b.setAttribute('aria-checked', String(j === i)); });
+}
+
+// ---- signals: what the page knows about the human ----
+function mouseSpeed() {
+  const m = S.mouse; if (m.length < 2) return 0;
+  let d = 0; for (let i = 1; i < m.length; i++) d += Math.hypot(m[i].x - m[i-1].x, m[i].y - m[i-1].y);
+  const t = (m[m.length-1].t - m[0].t) / 1000; return t > 0 ? Math.round(d / t) : 0;
+}
+function signal(event) {
+  return {event, choice: S.choice, choice_text: S.choice === null ? null : S.options[S.choice], changes: S.changes,
+          first_click_ms: S.firstClick ? S.firstClick - S.shown : null, answer_ms: Date.now() - S.shown,
+          seconds: Math.round((Date.now() - S.start) / 100) / 10, attempts: S.attempts,
+          mouse_speed: mouseSpeed(), memory: S.memory};
+}
+document.addEventListener('mousemove', e => { S.mouse.push({x: e.clientX, y: e.clientY, t: Date.now()}); if (S.mouse.length > 25) S.mouse.shift(); });
+
+// ---- the loop: send a signal, carry out the actions ----
+async function turn(event) {
+  if (S.busy && event !== 'tick') return;
+  S.busy = true; el.submit.disabled = true; el.bubble.classList.add('thinking');
+  try {
+    const r = await fetch('/turn', {method: 'POST', headers: {'content-type': 'application/json'},
+                                    body: JSON.stringify(signal(event))});
+    const data = await r.json();
+    (data.actions || []).forEach(apply);
+  } catch (e) {
+    say("The notebook isn't answering. Re-run the Launch cell, then press the refresh icon.");
+  } finally { S.busy = false; if (!S.won) el.submit.disabled = false; el.bubble.classList.remove('thinking'); }
+}
+
+function say(text) { el.note.textContent = text; }
+function stamp(text, ink, stay) {   // a stamp fades after a moment unless stay is set
+  el.stamp.textContent = text; el.stamp.className = 'stamp ' + (ink || 'red');
+  void el.stamp.offsetWidth; el.stamp.classList.add('show');
+  if (!stay) el.stamp.classList.add('brief');
+}
+
+// ---- the action menu: everything Python can make the page do ----
+const ACTIONS = {
+  question:  a => showQuestion(a.text, a.options || []),                      // a new question with its answers
+  say:       a => say(a.text),                                                // the model's line, under the answers
+  hint:      a => { el.hint.textContent = a.text; },                          // the small line under the question
+  title:     a => { el.title.textContent = a.text; },                         // the small line above it
+  face:      a => { el.face.textContent = a.emoji; },
+  stamp:     a => stamp(a.text, a.ink, a.stay),
+  progress:  a => { el.progress.classList.add('on'); el.progressFill.style.width = Math.max(0, Math.min(100, Number(a.percent) || 0)) + '%';
+                    el.progressText.textContent = a.text || ''; },
+  clear:     () => choose(null),
+  unlock:    a => { S.won = true; el.options.classList.add('off'); el.submit.textContent = a.text || S.winText;
+                    el.submit.classList.add('done'); el.submit.disabled = true; stamp(a.text || S.winText, 'green', true); },
+  lock:      () => { S.won = false; el.options.classList.remove('off'); el.submit.textContent = 'Verify'; el.submit.classList.remove('done'); el.submit.disabled = false; },
+  look:      a => { const r = document.documentElement.style;
+                    if (a.paper) r.setProperty('--paper', a.paper); if (a.ink) r.setProperty('--ink', a.ink);
+                    if (a.desk) r.setProperty('--desk', a.desk); if (a.blue) r.setProperty('--blue', a.blue); if (a.font) r.setProperty('--sans', a.font); },
+  shake:     () => { el.form.classList.remove('shake'); void el.form.offsetWidth; el.form.classList.add('shake'); },
+  remember:  a => { S.memory[a.key] = a.value; },
+  reset:     () => location.reload(),
+};
+function apply(a) { const f = ACTIONS[a && a.do]; if (f) f(a); else console.warn('Unknown action from Python:', a); }
+
+// ---- verifying, timing ----
+function submit() { if (S.won) return; S.attempts += 1; turn('submit'); }
+el.submit.addEventListener('click', submit);
+el.restart.addEventListener('click', () => location.reload());
+document.addEventListener('keydown', e => {
+  const i = LETTERS.indexOf(e.key.toUpperCase());
+  if (i >= 0 && i < S.options.length && !e.metaKey && !e.ctrlKey) choose(i);
+  if (e.key === 'Enter' && S.choice !== null) submit();
+});
+
+setInterval(() => {
+  const s = Math.floor((Date.now() - S.start) / 1000);
+  el.clock.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  if (!S.won && !S.ticked && s >= SAFETY_SECONDS) { S.ticked = true; turn('tick'); }
+  if (!S.won && s >= HARD_FLOOR_SECONDS) {
+    ACTIONS.unlock({}); say("Hard floor: the page let you through on its own. Your Python safety net didn't fire.");
+  }
+}, 1000);
+
+async function status() {
+  try {
+    const d = await (await fetch('/status')).json();
+    el.mode.textContent = 'model: ' + d.mode;
+    el.log.textContent = d.last_log || '';
+  } catch (e) { el.log.textContent = 'notebook not answering'; }
+}
+status(); setInterval(status, 4000);
+turn('start');
+</script>
+</body>
+</html>
